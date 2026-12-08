@@ -138,11 +138,6 @@ def foda_graficos(request, subsistema_id):
             j = var_index[inf.variable_destino.pk]
             matriz_valores[i][j] = int(inf.valor)
 
-        matriz_indirecta_heatmap = {
-            "variables": nombres_vars,
-            "valores": matriz_valores,
-        }
-
         # 1. Totales Directos
         influencia_totales = [sum(fila) for fila in matriz_valores]
         dependencia_totales = [
@@ -174,7 +169,13 @@ def foda_graficos(request, subsistema_id):
                 sum(m_ind[i][j] for i in range(n)) for j in range(n)
             ]
         else:
+            m_ind = []
             influencia_ind_totales, dependencia_ind_totales = [], []
+
+        matriz_indirecta_heatmap = {
+            "variables": nombres_vars,
+            "valores": m_ind,
+        }
 
         datos_micmac_indirecto = {
             "variables": nombres_vars,

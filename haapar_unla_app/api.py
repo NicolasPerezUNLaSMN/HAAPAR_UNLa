@@ -21,7 +21,12 @@ def api_listar_temas(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def api_listar_variables(request):
-    variables = Variable.objects.filter(activo=True)
+    variables = Variable.objects.filter(
+        Q(subsistema__sistema__tema__user=request.user)
+        | Q(subsistema__sistema__tema__colaboradores=request.user),
+        activo=True,
+        subsistema__sistema__tema__activo=True,
+    ).distinct()
     serializer = VariableSerializer(variables, many=True)
     return Response(serializer.data)
 
