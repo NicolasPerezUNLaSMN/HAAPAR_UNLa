@@ -46,8 +46,8 @@ def crear_reporte(request):
         )
         # 2. Intentamos comunicarnos con la IA
         try:
-            generar_estructura_prospectiva(tema)
-            generar_evaluaciones_e_influencias(tema, None)
+            generar_estructura_prospectiva(tema, usuario=request.user)
+            generar_evaluaciones_e_influencias(tema, usuario=request.user)
 
             messages.success(request, "¡Proyecto analizado y creado exitosamente!")
             return redirect("subsistemas", tema_id=tema.id_tema)

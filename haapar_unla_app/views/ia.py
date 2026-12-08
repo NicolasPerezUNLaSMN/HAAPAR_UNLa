@@ -26,7 +26,9 @@ def chatgpt_api(request):
             {"success": False, "error": 'Falta campo "prompt"'}, status=400
         )
 
-    result = generar_respuesta_llm(prompt)
+    result = generar_respuesta_llm(
+        prompt, usuario=(request.user if request.user.is_authenticated else None)
+    )
 
     if not result.get("success"):
         return JsonResponse(

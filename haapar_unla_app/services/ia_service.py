@@ -39,7 +39,7 @@ def _extraer_json_seguro(texto):
     return None
 
 
-def _rellenar_subsistema_con_ia(subsistema):
+def _rellenar_subsistema_con_ia(subsistema, usuario=None):
     tema = subsistema.sistema.tema
 
     prompt = f"""
@@ -73,7 +73,9 @@ Respondé ÚNICAMENTE con JSON válido:
 }}
 """
     logger.info(f"Rellenando con IA el subsistema: {subsistema.nombre}")
-    resultado = generar_respuesta_llm(prompt, temperature=0.7, max_tokens=4000)
+    resultado = generar_respuesta_llm(
+        prompt, temperature=0.7, max_tokens=4000, tema=tema, usuario=usuario
+    )
 
     data = (
         _extraer_json_seguro(resultado.get("text", ""))
@@ -232,7 +234,7 @@ Respondé ÚNICAMENTE con JSON válido:
     return True
 
 
-def evaluar_mactor(subsistema):
+def evaluar_mactor(subsistema, usuario=None):
     actores = list(
         ActorClave.objects.filter(subsistema=subsistema, activo=True).order_by("pk")
     )
@@ -247,7 +249,13 @@ def evaluar_mactor(subsistema):
     Generá una matriz de {n}x{n} con valores 0, 1, 2 o 3. Diagonal en 0.
     JSON: {{"matriz_mactor": [[0,1,2],[1,0,3],[0,1,0]]}}
     """
-    res = generar_respuesta_llm(prompt, temperature=0.3, max_tokens=1500)
+    res = generar_respuesta_llm(
+        prompt,
+        temperature=0.3,
+        max_tokens=1500,
+        tema=subsistema.sistema.tema,
+        usuario=usuario,
+    )
     data = (
         _extraer_json_seguro(res.get("text", ""))
         if res and res.get("success")
@@ -275,7 +283,7 @@ def evaluar_mactor(subsistema):
                 )
 
 
-def generar_escenarios_schwartz(subsistema):
+def generar_escenarios_schwartz(subsistema, usuario=None):
     variables = list(Variable.objects.filter(subsistema=subsistema, activo=True))
     if len(variables) < 2:
         return
@@ -324,7 +332,13 @@ def generar_escenarios_schwartz(subsistema):
       ]
     }}
     """
-    res = generar_respuesta_llm(prompt, temperature=0.7, max_tokens=3000)
+    res = generar_respuesta_llm(
+        prompt,
+        temperature=0.7,
+        max_tokens=3000,
+        tema=subsistema.sistema.tema,
+        usuario=usuario,
+    )
     data = (
         _extraer_json_seguro(res.get("text", ""))
         if res and res.get("success")
@@ -390,12 +404,14 @@ def generar_escenarios_schwartz(subsistema):
         )
 
 
-def generar_estructura_prospectiva(tema):
+def generar_estructura_prospectiva(tema, usuario=None):
     prompt = f"""
     Tema: {tema.nombre}. Generá EXACTAMENTE 4 subsistemas clave.
     JSON: {{"subsistemas": [ {{"nombre": "Sub 1", "descripcion": "Desc"}} ]}}
     """
-    resultado = generar_respuesta_llm(prompt, temperature=0.7, max_tokens=1500)
+    resultado = generar_respuesta_llm(
+        prompt, temperature=0.7, max_tokens=1500, tema=tema, usuario=usuario
+    )
     data = (
         _extraer_json_seguro(resultado.get("text", ""))
         if resultado and resultado.get("success")
@@ -416,23 +432,25 @@ def generar_estructura_prospectiva(tema):
             descripcion=s.get("descripcion", ""),
             activo=True,
         )
-        _rellenar_subsistema_con_ia(sub)
+        _rellenar_subsistema_con_ia(sub, usuario=usuario)
 
 
 def generar_datos_nuevo_subsistema(subsistema, usuario):
-    exito = _rellenar_subsistema_con_ia(subsistema)
+    exito = _rellenar_subsistema_con_ia(subsistema, usuario=usuario)
     if exito:
         generar_evaluaciones_e_influencias(subsistema.sistema.tema, usuario)
         return True
     return False
 
 
-def calcular_impacto_variable_tendencia(variable, tendencia):
+def calcular_impacto_variable_tendencia(variable, tendencia, usuario=None):
     prompt = f"""
     Variable: {variable.nombre}. Tendencia: {tendencia.nombre}.
     Evaluá impacto DIRECTO. Respondé solo decimal 0 a 1.
     """
-    resultado = generar_respuesta_llm(prompt, temperature=0.2)
+    resultado = generar_respuesta_llm(
+        prompt, temperature=0.2, tema=variable.subsistema.sistema.tema, usuario=usuario
+    )
     try:
         valor = float(resultado.get("text", "0").strip())
         return max(0.0, min(1.0, valor))
@@ -453,7 +471,9 @@ def generar_evaluaciones_e_influencias(tema, usuario=None):
     Matriz MIC-MAC {amount}x{amount} (0 a 3) para:\n{lista_vars}
     JSON: {{"matriz_influencia": [[0,1],[1,0]]}}
     """
-    res = generar_respuesta_llm(prompt_matriz, temperature=0.2, max_tokens=3000)
+    res = generar_respuesta_llm(
+        prompt_matriz, temperature=0.2, max_tokens=3000, tema=tema, usuario=usuario
+    )
     data = (
         _extraer_json_seguro(res.get("text", ""))
         if res and res.get("success")
@@ -483,5 +503,5 @@ def generar_evaluaciones_e_influencias(tema, usuario=None):
                 )
 
     for sub in Subsistema.objects.filter(sistema__tema=tema, activo=True):
-        evaluar_mactor(sub)
-        generar_escenarios_schwartz(sub)
+        evaluar_mactor(sub, usuario=usuario)
+        generar_escenarios_schwartz(sub, usuario=usuario)

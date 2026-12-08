@@ -341,7 +341,9 @@ def editar_tendencias_variable(request, pk):
 
         for tendencia_id in nuevas:
             tendencia = TendenciaExterna.objects.get(pk=tendencia_id)
-            impacto = calcular_impacto_variable_tendencia(variable, tendencia)
+            impacto = calcular_impacto_variable_tendencia(
+                variable, tendencia, usuario=request.user
+            )
             VariableTendencia.objects.create(
                 variable=variable, tendencia=tendencia, impacto=impacto
             )
