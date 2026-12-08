@@ -4,8 +4,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from rest_framework import viewsets
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 
 from haapar_unla_app.models import Subsistema, Tema, Variable
@@ -181,3 +183,24 @@ class TemaViewSet(viewsets.ModelViewSet):
     queryset = Tema.objects.filter(activo=True)
     serializer_class = TemaSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Tema.objects.filter(
+            Q(user=self.request.user) | Q(colaboradores=self.request.user), activo=True
+        ).distinct()
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        if serializer.instance.user != self.request.user:
+            raise PermissionDenied("Solo el creador puede modificar el proyecto.")
+
+        serializer.save(user=self.request.user)
+
+    def perform_destroy(self, instance):
+        if instance.user != self.request.user:
+            raise PermissionDenied("Solo el creador puede eliminar el proyecto.")
+
+        instance.activo = False
+        instance.save(update_fields=["activo"])

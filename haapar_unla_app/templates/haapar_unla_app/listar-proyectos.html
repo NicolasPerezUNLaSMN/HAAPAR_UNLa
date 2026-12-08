@@ -23,7 +23,6 @@
               <th class="text-center" style="width: 15%;">Nombre del Tema</th>
               <th class="text-center descripcion-col" style="width: 25%;">Descripción</th>
               <th class="text-center" style="width: 10%;">Año de Estudio</th>
-              <th class="text-center" style="width: 10%;">Precisión</th>
               <th class="text-center" style="width: 10%;">Usuario</th>
               <th class="text-center" style="width: 12%;">Detalle</th>
               <th class="text-center" style="width: 13%;">Eliminar</th>
@@ -36,7 +35,6 @@
                 <td class="text-center align-middle">{{ tema.nombre }}</td>
                 <td class="align-middle descripcion-col">{{ tema.descripcion }}</td>
                 <td class="align-middle">{{ tema.horizonte }}</td>
-                <td class="text-center align-middle">2059</td>
                 <td class="text-center align-middle">{{ tema.user.username }}</td>
                 <td class="text-center align-middle">
                   <a href="{% url 'subsistemas' tema.id_tema %}" class="btn btn-secondary">Ver detalles</a>
