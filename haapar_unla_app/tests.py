@@ -693,7 +693,24 @@ class IAIntegracionTests(TestCase):
 
         mock_llm.return_value = {
             "success": True,
-            "text": json.dumps({"matriz_influencia": [[0, 3], [1, 0]]}),
+            "text": json.dumps(
+                {
+                    "influencias": [
+                        {
+                            "origen": 1,
+                            "destino": 2,
+                            "valor": 3,
+                            "justificacion": "La variable A influye fuertemente sobre B.",
+                        },
+                        {
+                            "origen": 2,
+                            "destino": 1,
+                            "valor": 1,
+                            "justificacion": "La variable B influye débilmente sobre A.",
+                        },
+                    ]
+                }
+            ),
         }
 
         generar_evaluaciones_e_influencias(self.tema)
@@ -778,11 +795,18 @@ class IAIntegracionTests(TestCase):
             "Proyección Brillante",
         ]
 
+        descripciones = [
+            "La variable A mejora y la variable B mejora.",
+            "La variable A se deteriora y la variable B mejora.",
+            "La variable A se deteriora y la variable B se deteriora.",
+            "La variable A mejora y la variable B se deteriora.",
+        ]
+
         escenarios = [
             {
                 "cuadrante": cuadrante,
                 "nombre_marketinero": f"Escenario {i}",
-                "descripcion": "Descripción de prueba",
+                "descripcion": descripciones[i - 1],
                 "fortalezas": ["Fortaleza"],
                 "debilidades": ["Debilidad"],
                 "oportunidades": ["Oportunidad"],

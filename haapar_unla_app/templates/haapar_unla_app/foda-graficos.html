@@ -286,9 +286,9 @@
 
         <!-- PASO 1: ÁRBOL PESTEL -->
         <div class="card analysis-card">
-            <h2>1. Árbol PESTEL del Proyecto</h2>
+            <h2>1. Árbol PESTEL del Subsistema</h2>
             <p class="section-subtitle">
-                Clasificación inicial de las variables del sistema.
+                Clasificación de las variables del subsistema
             </p>
 
             <div id="pestelChartContainer"
@@ -680,7 +680,7 @@
             <h2>7. Matriz de Valores MIC-MAC Indirecto</h2>
 
             <p class="section-subtitle">
-                Multiplicación matricial para descubrir influencias de segundo grado.
+                Análisis de influencias directas e indirectas mediante multiplicación matricial
             </p>
 
             <div id="heatmapMatrixChartContainer"
@@ -711,7 +711,7 @@
             <h2>9. Mapa de Relaciones de Poder (MACTOR)</h2>
 
             <p class="section-subtitle">
-                Plano cartesiano de actores. La intensidad se refleja en el grosor y color del vector.
+                Representación de las relaciones de influencia entre actores. La intensidad se refleja en el grosor y color de las flechas.
             </p>
 
             <canvas id="mactorChart"
@@ -727,13 +727,24 @@
             <h2>10. Ejes de Escenarios (Peter-Schwartz)</h2>
 
             <p class="section-subtitle">
-                Cruce de las 2 variables de mayor impacto e incertidumbre.
+                Cruce de las dos variables estratégicas seleccionadas según su importancia, incertidumbre, influencia y dependencia.
             </p>
 
-            <canvas id="peterSchwartzChart"
-                    width="800"
-                    height="500">
-            </canvas>
+            {% if escenarios_schwartz|length == 4 %}
+
+                <canvas id="peterSchwartzChart"
+                        width="800"
+                        height="500">
+                </canvas>
+
+            {% else %}
+
+                <div class="alert alert-warning text-center">
+                    No se dispone de cuatro escenarios válidos
+                    para representar los ejes de Peter Schwartz.
+                </div>
+
+            {% endif %}
 
         </div>
 
@@ -864,13 +875,13 @@
                 "Político": "#6f42c1"
             };
 
-            const nombreProyecto =
-                '{{ tema.nombre|escapejs }}' || 'Proyecto';
+            const nombreSubsistema =
+                '{{ subsistema.nombre|escapejs }}' || 'Subsistema';
 
             const highchartsData = [
                 {
                     id: 'root',
-                    name: nombreProyecto,
+                    name: nombreSubsistema,
                     color: '#343a40'
                 }
             ];
@@ -1154,14 +1165,12 @@
 
         try {
 
-            let dDirecto =
-                datosMicmac.variables
-                    ? datosMicmac
-                    : {
-                        variables: ["V1"],
-                        influencia: [0],
-                        dependencia: [0]
-                    };
+            const dDirecto = datosMicmac;
+
+            if (!Array.isArray(dDirecto.variables) ||
+                dDirecto.variables.length === 0) {
+                throw new Error("No hay datos MICMAC directos disponibles.");
+            }
 
             const ctxDirecto =
                 document
@@ -1301,13 +1310,12 @@
 
         try {
 
-            let mData =
-                matrizIndirecta.variables
-                    ? matrizIndirecta
-                    : {
-                        variables: ["A", "B"],
-                        valores: [[1, 2], [3, 4]]
-                    };
+            const mData = matrizIndirecta;
+
+            if (!Array.isArray(mData.variables) ||
+                mData.variables.length === 0) {
+                throw new Error("No hay matriz MICMAC indirecta disponible.");
+            }
 
             let hcData = [];
 
@@ -1346,7 +1354,7 @@
                     },
 
                     title: {
-                        text: 'Matriz MIC-MAC del Proyecto',
+                        text: 'Matriz MIC-MAC Indirecta del Subsistema',
                         style: {
                             fontWeight: 'bold',
                             color: '#343a40'
@@ -1449,14 +1457,12 @@
 
         try {
 
-            let dIndirecto =
-                datosMicmacIndirecto.variables
-                    ? datosMicmacIndirecto
-                    : {
-                        variables: ["V1"],
-                        influencia: [0],
-                        dependencia: [0]
-                    };
+            const dIndirecto = datosMicmacIndirecto;
+
+            if (!Array.isArray(dIndirecto.variables) ||
+                dIndirecto.variables.length === 0) {
+                throw new Error("No hay datos MICMAC indirectos disponibles.");
+            }
 
             const ctxIndirecto =
                 document
@@ -1722,18 +1728,10 @@
 
                             if (mutuo > 0) {
 
-                                let perpX =
-                                    -dy / dist * 0.15;
+                                const separacion = 0.20;
 
-                                let perpY =
-                                    dx / dist * 0.15;
-
-                                if (i > j) {
-
-                                    perpX = -perpX;
-                                    perpY = -perpY;
-
-                                }
+                                const perpX = -dy / dist * separacion;
+                                const perpY = dx / dist * separacion;
 
                                 startX += perpX;
                                 startY += perpY;
@@ -2027,6 +2025,7 @@
     </script>
 
     <!-- PETER SCHWARTZ -->
+    {% if escenarios_schwartz|length == 4 %}
     <script>
 
         try {
@@ -2038,7 +2037,6 @@
                     y: 1.5,
                     label:
                         nombresEscenarios['Estrella Ascendente']
-                        || 'Estrella Ascendente'
                 },
 
                 {
@@ -2046,7 +2044,6 @@
                     y: 1.5,
                     label:
                         nombresEscenarios['Experto en Evolución']
-                        || 'Experto en Evolución'
                 },
 
                 {
@@ -2054,7 +2051,6 @@
                     y: -1.5,
                     label:
                         nombresEscenarios['Retroceso Competitivo']
-                        || 'Retroceso Competitivo'
                 },
 
                 {
@@ -2062,7 +2058,6 @@
                     y: -1.5,
                     label:
                         nombresEscenarios['Proyección Brillante']
-                        || 'Proyección Brillante'
                 }
 
             ];
@@ -2152,7 +2147,9 @@
                                     type: 'label',
                                     xValue: 1.5,
                                     yValue: 1.8,
-                                    content: ['Estrella Ascendente'],
+                                    content: [
+                                        nombresEscenarios['Estrella Ascendente']
+                                    ],
                                     color: '#856404',
                                     font: {
                                         size: 14,
@@ -2164,7 +2161,9 @@
                                     type: 'label',
                                     xValue: -1.5,
                                     yValue: 1.8,
-                                    content: ['Experto en Evolución'],
+                                    content: [
+                                        nombresEscenarios['Experto en Evolución']
+                                    ],
                                     color: '#856404',
                                     font: {
                                         size: 14,
@@ -2176,7 +2175,9 @@
                                     type: 'label',
                                     xValue: -1.5,
                                     yValue: -1.8,
-                                    content: ['Retroceso Competitivo'],
+                                    content: [
+                                        nombresEscenarios['Retroceso Competitivo']
+                                    ],
                                     color: '#856404',
                                     font: {
                                         size: 14,
@@ -2188,7 +2189,9 @@
                                     type: 'label',
                                     xValue: 1.5,
                                     yValue: -1.8,
-                                    content: ['Proyección Brillante'],
+                                    content: [
+                                        nombresEscenarios['Proyección Brillante']
+                                    ],
                                     color: '#856404',
                                     font: {
                                         size: 14,
@@ -2254,6 +2257,6 @@
         }
 
     </script>
-
+    {% endif %}
 </body>
 </html>

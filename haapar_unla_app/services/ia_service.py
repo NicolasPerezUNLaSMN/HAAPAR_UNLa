@@ -3,6 +3,9 @@ import logging
 import random
 import re
 
+from django.db import transaction
+from django.utils.html import escape
+
 from ..models import (
     PESTEL,
     ActorClave,
@@ -284,124 +287,385 @@ def evaluar_mactor(subsistema, usuario=None):
 
 
 def generar_escenarios_schwartz(subsistema, usuario=None):
-    variables = list(Variable.objects.filter(subsistema=subsistema, activo=True))
+
+    variables = list(
+        Variable.objects.filter(subsistema=subsistema, activo=True).order_by("pk")
+    )
+
     if len(variables) < 2:
         return
 
+    # ==========================================
+    # SELECCIÓN DE VARIABLES ESTRATÉGICAS
+    # ==========================================
+
     puntajes = []
+
     for v in variables:
-        imp = v.promedio_importancia() or 5.0
-        inc = v.promedio_incertidumbre() or 5.0
+
+        imp = v.promedio_importancia()
+        inc = v.promedio_incertidumbre()
+
+        if imp is None or inc is None:
+            logger.warning(f"Variable sin evaluación suficiente: {v.nombre}")
+            continue
+
         inf = sum(
-            Influencia.objects.filter(variable_origen=v).values_list("valor", flat=True)
+            Influencia.objects.filter(
+                variable_origen=v,
+                variable_destino__subsistema=subsistema,
+                variable_destino__activo=True,
+            ).values_list("valor", flat=True)
         )
+
         dep = sum(
-            Influencia.objects.filter(variable_destino=v).values_list(
-                "valor", flat=True
-            )
+            Influencia.objects.filter(
+                variable_destino=v,
+                variable_origen__subsistema=subsistema,
+                variable_origen__activo=True,
+            ).values_list("valor", flat=True)
         )
+
         score = float(imp) + float(inc) + float(inf) + float(dep)
+
         puntajes.append((score, v))
 
+    if len(puntajes) < 2:
+        logger.warning(
+            f"No hay suficientes variables evaluadas "
+            f"para generar escenarios en {subsistema.nombre}."
+        )
+        return
+
     puntajes.sort(key=lambda x: x[0], reverse=True)
+
     v1, v2 = puntajes[0][1], puntajes[1][1]
 
+    tema = subsistema.sistema.tema
+
+    logger.info(
+        f"Ejes Schwartz para {subsistema.nombre}: " f"X={v1.nombre} | Y={v2.nombre}"
+    )
+
+    # ==========================================
+    # CONSTRUCCIÓN DEL PROMPT
+    # ==========================================
+
     prompt = f"""
-    Generá 4 escenarios cruzando la evolución de las 2 variables más críticas:
-    Eje X: {v1.nombre}. Eje Y: {v2.nombre}.
+    Actúa como especialista en prospectiva estratégica
+    y construcción de escenarios mediante la metodología
+    de Peter Schwartz.
+
+    CONTEXTO DEL ESTUDIO:
+    - Tema: {tema.nombre}
+    - Descripción: {tema.descripcion}
+    - Territorio: {tema.territorio}
+    - Horizonte temporal: {tema.horizonte}
+    - Subsistema: {subsistema.nombre}
+    - Descripción del subsistema: {subsistema.descripcion}
+
+    VARIABLES ESTRATÉGICAS:
+
+    EJE X:
+    - Variable: {v1.nombre}
+    - Descripción: {v1.descripcion}
+
+    EJE Y:
+    - Variable: {v2.nombre}
+    - Descripción: {v2.descripcion}
+
+    OBJETIVO:
+    Construir cuatro escenarios futuros diferenciados
+    mediante el cruce de las posibles evoluciones
+    de las dos variables estratégicas.
+
+    INTERPRETACIÓN DE LOS EJES:
+    - X positivo: evolución favorable de {v1.nombre}.
+    - X negativo: evolución desfavorable de {v1.nombre}.
+    - Y positivo: evolución favorable de {v2.nombre}.
+    - Y negativo: evolución desfavorable de {v2.nombre}.
+
+    COMBINACIONES OBLIGATORIAS:
+
+    1. Estrella Ascendente (X+, Y+):
+       Ambas variables evolucionan favorablemente.
+
+    2. Experto en Evolución (X-, Y+):
+       {v1.nombre} evoluciona desfavorablemente.
+       {v2.nombre} evoluciona favorablemente.
+
+    3. Retroceso Competitivo (X-, Y-):
+       Ambas variables evolucionan desfavorablemente.
+
+    4. Proyección Brillante (X+, Y-):
+       {v1.nombre} evoluciona favorablemente.
+       {v2.nombre} evoluciona desfavorablemente.
+
+    CRITERIOS DE GENERACIÓN:
+    - Respeta estrictamente la combinación de cada cuadrante.
+    - Describe explícitamente la evolución de ambas variables.
+    - Genera cuatro futuros claramente diferenciados.
+    - Considera el tema, territorio y horizonte temporal.
+    - Mantén la coherencia con el subsistema analizado.
+    - No introduzcas sectores ajenos al estudio.
+    - Crea nombres originales y contextualizados.
+    - No repitas nombres ni descripciones.
+    - No utilices los identificadores de los cuadrantes
+      como nombres de los escenarios.
+    - Describe futuros posibles, no predicciones garantizadas.
     
-    Respondé ÚNICAMENTE JSON:
+    CONTROL DE COHERENCIA DE LOS ESCENARIOS:
+    - La descripción debe indicar explícitamente si cada
+    una de las dos variables mejora o se deteriora.
+    - No reemplaces la evolución de una variable estratégica
+    por la evolución de otra variable diferente.
+    - En los escenarios mixtos, explica cómo es posible
+    que una variable mejore mientras la otra se deteriora.
+    - El nombre del escenario debe representar la combinación
+    de ambas variables, incluyendo sus aspectos negativos.
+    - Antes de finalizar, comprueba que la descripción
+    coincida con los signos X e Y del cuadrante asignado.
+    - No generes dos escenarios con la misma combinación
+    de evoluciones.
+
+    ANÁLISIS FODA:
+
+    Para cada escenario identifica:
+
+    - Fortalezas: factores internos favorables.
+    - Debilidades: factores internos desfavorables.
+    - Oportunidades: factores externos favorables.
+    - Amenazas: factores externos desfavorables.
+    
+    CONTROL DE COHERENCIA DEL FODA:
+    - No incluyas fortalezas que contradigan la descripción
+    del escenario.
+    - No incluyas debilidades que contradigan la evolución
+    de las variables estratégicas.
+    - Diferencia los factores internos del subsistema
+    de los factores externos a este.
+    - Prioriza factores específicos de cada escenario.
+    - Repite factores entre escenarios únicamente cuando
+    sean relevantes en ambos contextos.
+    - Si no identificas factores en una categoría,
+    devuelve una lista vacía [] en lugar de ["Ninguna"].
+    - No introduzcas elementos ajenos al estudio.
+    
+    Los factores deben ser coherentes con el escenario
+    y con la evolución de las dos variables estratégicas.
+
+    Incluye entre dos y tres elementos por categoría
+    cuando puedan justificarse.
+
+    No inventes factores únicamente para completar una lista.
+
+    FORMATO DE RESPUESTA:
+
+    Devuelve exclusivamente un objeto JSON válido
+    con la siguiente estructura:
+
     {{
-      "escenarios": [
-        {{
-          "cuadrante": "Estrella Ascendente", "nombre_marketinero": "Futuro Ideal", "descripcion": "Breve desc...",
-          "fortalezas": ["..."], "debilidades": ["..."], "oportunidades": ["..."], "amenazas": ["..."]
-        }},
-        {{
-          "cuadrante": "Experto en Evolución", "nombre_marketinero": "Crecimiento Lento", "descripcion": "...",
-          "fortalezas": ["..."], "debilidades": ["..."], "oportunidades": ["..."], "amenazas": ["..."]
-        }},
-        {{
-          "cuadrante": "Retroceso Competitivo", "nombre_marketinero": "Crisis Total", "descripcion": "...",
-          "fortalezas": ["..."], "debilidades": ["..."], "oportunidades": ["..."], "amenazas": ["..."]
-        }},
-        {{
-          "cuadrante": "Proyección Brillante", "nombre_marketinero": "Revolución", "descripcion": "...",
-          "fortalezas": ["..."], "debilidades": ["..."], "oportunidades": ["..."], "amenazas": ["..."]
-        }}
-      ]
-    }}
-    """
-    res = generar_respuesta_llm(
-        prompt,
-        temperature=0.7,
-        max_tokens=3000,
-        tema=subsistema.sistema.tema,
-        usuario=usuario,
-    )
-    data = (
-        _extraer_json_seguro(res.get("text", ""))
-        if res and res.get("success")
-        else None
-    )
-    escenarios = data.get("escenarios", []) if data else []
-
-    if len(escenarios) < 4:
-        logger.warning(f"Fallback activado para Escenarios en {subsistema.nombre}")
-        escenarios = [
-            {
+        "escenarios": [
+            {{
                 "cuadrante": "Estrella Ascendente",
-                "nombre_marketinero": "Escenario Optimista",
-                "descripcion": "El mejor escenario posible.",
-                "fortalezas": ["Fuerte inversión"],
-                "debilidades": ["Ninguna"],
-                "oportunidades": ["Crecimiento global"],
-                "amenazas": ["Baja cautela"],
-            },
-            {
-                "cuadrante": "Experto en Evolución",
-                "nombre_marketinero": "Avance Moderado",
-                "descripcion": "Mejora con precaución.",
-                "fortalezas": ["Estabilidad"],
-                "debilidades": ["Lentitud"],
-                "oportunidades": ["Nuevos nichos"],
-                "amenazas": ["Competencia"],
-            },
-            {
-                "cuadrante": "Retroceso Competitivo",
-                "nombre_marketinero": "Escenario Pesimista",
-                "descripcion": "El peor escenario.",
-                "fortalezas": ["Resiliencia básica"],
-                "debilidades": ["Falta de recursos"],
-                "oportunidades": ["Cambio de rumbo"],
-                "amenazas": ["Colapso"],
-            },
-            {
-                "cuadrante": "Proyección Brillante",
-                "nombre_marketinero": "Innovación Disruptiva",
-                "descripcion": "Cambio radical positivo.",
-                "fortalezas": ["Alta tecnología"],
-                "debilidades": ["Riesgo alto"],
-                "oportunidades": ["Dominio del mercado"],
-                "amenazas": ["Regulaciones estrictas"],
-            },
+                "nombre_marketinero": "",
+                "descripcion": "",
+                "fortalezas": [],
+                "debilidades": [],
+                "oportunidades": [],
+                "amenazas": []
+            }}
         ]
+    }}
 
-    EscenarioSchwartz.objects.filter(subsistema=subsistema).delete()
+    El ejemplo anterior representa únicamente la estructura.
 
-    for esc in escenarios:
-        foda_html = f"<p>{esc.get('descripcion', '')}</p><div class='mt-3'><strong>Análisis FODA:</strong><ul class='mb-0'>"
-        foda_html += f"<li><span class='text-success fw-bold'>Fortalezas:</span> {', '.join(esc.get('fortalezas', []))}</li>"
-        foda_html += f"<li><span class='text-danger fw-bold'>Debilidades:</span> {', '.join(esc.get('debilidades', []))}</li>"
-        foda_html += f"<li><span class='text-info fw-bold'>Oportunidades:</span> {', '.join(esc.get('oportunidades', []))}</li>"
-        foda_html += f"<li><span class='text-warning fw-bold'>Amenazas:</span> {', '.join(esc.get('amenazas', []))}</li></ul></div>"
+    REGLAS:
+    - Genera exactamente cuatro escenarios.
+    - Incluye los cuatro cuadrantes solicitados.
+    - No repitas cuadrantes.
+    - Completa los nombres y las descripciones.
+    - Las categorías FODA deben ser listas de textos.
+    - No incluyas explicaciones fuera del JSON.
+    - No incluyas bloques de código Markdown.
+    """
 
-        EscenarioSchwartz.objects.create(
-            subsistema=subsistema,
-            cuadrante=esc.get("cuadrante", "Desconocido"),
-            nombre_marketinero=esc.get("nombre_marketinero", "Escenario Base"),
-            descripcion=foda_html,
+    # ==========================================
+    # VALIDACIÓN DE LA RESPUESTA
+    # ==========================================
+
+    cuadrantes_esperados = {
+        "Estrella Ascendente",
+        "Experto en Evolución",
+        "Retroceso Competitivo",
+        "Proyección Brillante",
+    }
+
+    campos_foda = ("fortalezas", "debilidades", "oportunidades", "amenazas")
+
+    escenarios_validos = False
+
+    for intento in range(3):
+
+        res = generar_respuesta_llm(
+            prompt, temperature=0.5, max_tokens=3000, tema=tema, usuario=usuario
         )
+
+        data = (
+            _extraer_json_seguro(res.get("text", ""))
+            if res and res.get("success")
+            else None
+        )
+
+        escenarios = data.get("escenarios", []) if isinstance(data, dict) else []
+
+        respuesta_valida = isinstance(escenarios, list) and len(escenarios) == 4
+
+        cuadrantes_recibidos = set()
+        nombres_recibidos = set()
+        descripciones_recibidas = set()
+
+        if respuesta_valida:
+
+            for esc in escenarios:
+
+                if not isinstance(esc, dict):
+                    respuesta_valida = False
+                    break
+
+                cuadrante = esc.get("cuadrante")
+                nombre = esc.get("nombre_marketinero")
+                descripcion = esc.get("descripcion")
+
+                # Validar cuadrante.
+                if (
+                    not isinstance(cuadrante, str)
+                    or cuadrante not in cuadrantes_esperados
+                    or cuadrante in cuadrantes_recibidos
+                ):
+                    respuesta_valida = False
+                    break
+
+                # Validar nombre.
+                if (
+                    not isinstance(nombre, str)
+                    or not nombre.strip()
+                    or nombre.strip().casefold() in nombres_recibidos
+                    or nombre.strip().casefold()
+                    in {c.casefold() for c in cuadrantes_esperados}
+                ):
+                    respuesta_valida = False
+                    break
+
+                # Validar descripción.
+                if (
+                    not isinstance(descripcion, str)
+                    or not descripcion.strip()
+                    or descripcion.strip().casefold() in descripciones_recibidas
+                ):
+                    respuesta_valida = False
+                    break
+
+                # Validar las cuatro categorías FODA.
+                if not all(
+                    isinstance(esc.get(campo), list)
+                    and all(
+                        isinstance(elemento, str) and elemento.strip()
+                        for elemento in esc[campo]
+                    )
+                    for campo in campos_foda
+                ):
+                    respuesta_valida = False
+                    break
+
+                cuadrantes_recibidos.add(cuadrante)
+                nombres_recibidos.add(nombre.strip().casefold())
+                descripciones_recibidas.add(descripcion.strip().casefold())
+
+        escenarios_validos = (
+            respuesta_valida and cuadrantes_recibidos == cuadrantes_esperados
+        )
+
+        if escenarios_validos:
+            break
+
+        logger.warning(
+            f"Escenarios Schwartz inválidos para "
+            f"{subsistema.nombre}. "
+            f"Intento {intento + 1}/3."
+        )
+
+    # ==========================================
+    # MANEJO DE RESPUESTAS INVÁLIDAS
+    # ==========================================
+
+    if not escenarios_validos:
+
+        logger.error(
+            f"No se pudieron generar escenarios Schwartz "
+            f"válidos para {subsistema.nombre}."
+        )
+
+        return
+
+    # ==========================================
+    # PERSISTENCIA DE LOS ESCENARIOS
+    # ==========================================
+
+    with transaction.atomic():
+
+        EscenarioSchwartz.objects.filter(subsistema=subsistema).delete()
+
+        for esc in escenarios:
+
+            descripcion = escape(esc["descripcion"])
+
+            fortalezas = (
+                ", ".join(escape(elemento) for elemento in esc["fortalezas"])
+                or "No identificadas."
+            )
+
+            debilidades = (
+                ", ".join(escape(elemento) for elemento in esc["debilidades"])
+                or "No identificadas."
+            )
+
+            oportunidades = (
+                ", ".join(escape(elemento) for elemento in esc["oportunidades"])
+                or "No identificadas."
+            )
+
+            amenazas = (
+                ", ".join(escape(elemento) for elemento in esc["amenazas"])
+                or "No identificadas."
+            )
+
+            foda_html = (
+                f"<p>{descripcion}</p>"
+                "<div class='mt-3'>"
+                "<strong>Análisis FODA:</strong>"
+                "<ul class='mb-0'>"
+                f"<li><span class='text-success fw-bold'>"
+                f"Fortalezas:</span> {fortalezas}</li>"
+                f"<li><span class='text-danger fw-bold'>"
+                f"Debilidades:</span> {debilidades}</li>"
+                f"<li><span class='text-info fw-bold'>"
+                f"Oportunidades:</span> {oportunidades}</li>"
+                f"<li><span class='text-warning fw-bold'>"
+                f"Amenazas:</span> {amenazas}</li>"
+                "</ul></div>"
+            )
+
+            EscenarioSchwartz.objects.create(
+                subsistema=subsistema,
+                cuadrante=esc["cuadrante"],
+                nombre_marketinero=esc["nombre_marketinero"].strip(),
+                descripcion=foda_html,
+            )
+
+    logger.info(
+        f"4 escenarios Schwartz generados correctamente " f"para {subsistema.nombre}."
+    )
 
 
 def generar_estructura_prospectiva(tema, usuario=None):
@@ -459,49 +723,241 @@ def calcular_impacto_variable_tendencia(variable, tendencia, usuario=None):
 
 
 def generar_evaluaciones_e_influencias(tema, usuario=None):
-    variables = list(
-        Variable.objects.filter(subsistema__sistema__tema=tema).order_by("pk")
-    )
-    if not variables:
-        return
-    amount = len(variables)
-    lista_vars = "\n".join([f"{i + 1}. {v.nombre}" for i, v in enumerate(variables)])
+    subsistemas = Subsistema.objects.filter(sistema__tema=tema, activo=True)
 
-    prompt_matriz = f"""
-    Matriz MIC-MAC {amount}x{amount} (0 a 3) para:\n{lista_vars}
-    JSON: {{"matriz_influencia": [[0,1],[1,0]]}}
-    """
-    res = generar_respuesta_llm(
-        prompt_matriz, temperature=0.2, max_tokens=3000, tema=tema, usuario=usuario
-    )
-    data = (
-        _extraer_json_seguro(res.get("text", ""))
-        if res and res.get("success")
-        else None
-    )
+    for sub in subsistemas:
 
-    matriz = data.get("matriz_influencia", []) if data else []
+        variables = list(
+            Variable.objects.filter(subsistema=sub, activo=True).order_by("pk")
+        )
 
-    if len(matriz) != amount:
-        logger.warning("Fallback activado para Matriz MICMAC.")
-        matriz = [
-            [0 if i == j else random.randint(0, 2) for j in range(amount)]
-            for i in range(amount)
-        ]
+        if not variables:
+            continue
 
-    for i, var_origen in enumerate(variables):
-        for j, var_destino in enumerate(variables):
-            if i != j:
-                try:
-                    valor = max(0, min(3, int(matriz[i][j])))
-                except Exception:
-                    valor = random.randint(0, 1)
-                Influencia.objects.update_or_create(
-                    variable_origen=var_origen,
-                    variable_destino=var_destino,
-                    defaults={"valor": valor},
+        amount = len(variables)
+
+        lista_vars = "\n".join(
+            [
+                f"{i + 1}. {v.nombre} | " f"Descripción: {v.descripcion}"
+                for i, v in enumerate(variables)
+            ]
+        )
+
+        # Relaciones que deben evaluarse.
+        # Se excluye la influencia de una variable sobre sí misma.
+        pares_esperados = {
+            (i + 1, j + 1) for i in range(amount) for j in range(amount) if i != j
+        }
+
+        lista_relaciones = "\n".join(
+            [
+                f"{i + 1} -> {j + 1}: "
+                f"{variables[i].nombre} -> {variables[j].nombre}"
+                for i in range(amount)
+                for j in range(amount)
+                if i != j
+            ]
+        )
+
+        prompt_matriz = f"""
+        Actúa como especialista en prospectiva estratégica
+        y análisis estructural mediante la metodología MICMAC.
+
+        CONTEXTO DEL ESTUDIO:
+        - Tema: {tema.nombre}
+        - Descripción: {tema.descripcion}
+        - Territorio: {tema.territorio}
+        - Horizonte temporal: {tema.horizonte}
+        - Subsistema: {sub.nombre}
+        - Descripción del subsistema: {sub.descripcion}
+
+        OBJETIVO:
+        Evaluar individualmente las relaciones de influencia
+        directa entre las variables del subsistema.
+
+        VARIABLES:
+        {lista_vars}
+
+        RELACIONES QUE DEBES EVALUAR:
+        {lista_relaciones}
+
+        ESCALA DE INFLUENCIA:
+        0 = No existe influencia directa identificable.
+        1 = Influencia directa débil.
+        2 = Influencia directa moderada.
+        3 = Influencia directa fuerte.
+
+        CRITERIOS DE EVALUACIÓN:
+        - Analiza cada relación de origen a destino por separado.
+        - Considera el contexto y la descripción de las variables.
+        - Identifica el mecanismo causal directo entre ambas.
+        - Justifica brevemente cada valoración.
+        - Si no existe una relación causal directa identificable,
+          asigna 0.
+        - No confundas correlación con influencia directa.
+        - No confundas influencia directa con indirecta.
+        - La influencia de A sobre B puede ser diferente
+          de la influencia de B sobre A.
+        - No presupongas que todas las variables se influyen.
+        - No generes valores aleatorios.
+        - No distribuyas obligatoriamente los valores 1, 2 y 3.
+        - Los valores pueden repetirse cuando esté justificado.
+        - No evalúes la influencia de una variable sobre sí misma.
+
+        REGLAS:
+        - Evalúa exactamente {len(pares_esperados)} relaciones.
+        - Incluye todas las relaciones solicitadas.
+        - No repitas relaciones.
+        - Utiliza los identificadores numéricos de las variables.
+        - El valor debe ser un número entero entre 0 y 3.
+        - Cada relación debe incluir una justificación breve.
+        - No construyas una matriz bidimensional.
+
+        FORMATO DE RESPUESTA:
+        Devuelve exclusivamente un objeto JSON válido
+        con la siguiente estructura:
+
+        {{
+            "influencias": [
+                {{
+                    "origen": 1,
+                    "destino": 2,
+                    "valor": 0,
+                    "justificacion": "Motivo de la valoración."
+                }}
+            ]
+        }}
+
+        El ejemplo anterior solo representa el formato.
+        No copies su valor ni su justificación.
+
+        Incluye todas las relaciones solicitadas.
+        No incluyas explicaciones fuera del JSON
+        ni bloques de código Markdown.
+        """
+
+        matriz_valida = False
+
+        # Python inicializa la matriz.
+        # La diagonal principal permanece en cero.
+        matriz = [[0 for _ in range(amount)] for _ in range(amount)]
+
+        # Si existe una sola variable, no hay relaciones
+        # entre variables diferentes que evaluar.
+        if not pares_esperados:
+            matriz_valida = True
+
+        else:
+
+            for intento in range(3):
+
+                res = generar_respuesta_llm(
+                    prompt_matriz,
+                    temperature=0.2,
+                    max_tokens=3000,
+                    tema=tema,
+                    usuario=usuario,
                 )
 
-    for sub in Subsistema.objects.filter(sistema__tema=tema, activo=True):
+                data = (
+                    _extraer_json_seguro(res.get("text", ""))
+                    if res and res.get("success")
+                    else None
+                )
+
+                relaciones = (
+                    data.get("influencias", []) if isinstance(data, dict) else []
+                )
+
+                relaciones_validas = {}
+                respuesta_valida = isinstance(relaciones, list)
+
+                if respuesta_valida:
+
+                    for relacion in relaciones:
+
+                        if not isinstance(relacion, dict):
+                            respuesta_valida = False
+                            break
+
+                        origen = relacion.get("origen")
+                        destino = relacion.get("destino")
+                        valor = relacion.get("valor")
+                        justificacion = relacion.get("justificacion")
+
+                        # Validar tipos de datos.
+                        if (
+                            not isinstance(origen, int)
+                            or isinstance(origen, bool)
+                            or not isinstance(destino, int)
+                            or isinstance(destino, bool)
+                            or not isinstance(valor, int)
+                            or isinstance(valor, bool)
+                        ):
+                            respuesta_valida = False
+                            break
+
+                        par = (origen, destino)
+
+                        # Validar relación, rango y justificación.
+                        if (
+                            par not in pares_esperados
+                            or par in relaciones_validas
+                            or not 0 <= valor <= 3
+                            or not isinstance(justificacion, str)
+                            or not justificacion.strip()
+                        ):
+                            respuesta_valida = False
+                            break
+
+                        relaciones_validas[par] = valor
+
+                # Verificar que estén todas las relaciones.
+                matriz_valida = (
+                    respuesta_valida
+                    and set(relaciones_validas.keys()) == pares_esperados
+                )
+
+                if matriz_valida:
+
+                    # Construir la matriz con Python.
+                    for (origen, destino), valor in relaciones_validas.items():
+                        matriz[origen - 1][destino - 1] = valor
+
+                    break
+
+                logger.warning(
+                    f"Relaciones MICMAC inválidas para {sub.nombre}. "
+                    f"Intento {intento + 1}/3."
+                )
+
+        if matriz_valida:
+
+            for i, var_origen in enumerate(variables):
+                for j, var_destino in enumerate(variables):
+
+                    if i != j:
+
+                        Influencia.objects.update_or_create(
+                            variable_origen=var_origen,
+                            variable_destino=var_destino,
+                            defaults={"valor": matriz[i][j]},
+                        )
+
+            logger.info(
+                f"Matriz MICMAC {amount}x{amount} "
+                f"generada correctamente para {sub.nombre}."
+            )
+
+            logger.info(f"Relaciones MICMAC validadas: " f"{len(pares_esperados)}.")
+
+        else:
+
+            logger.error(
+                f"No se pudo generar una matriz MICMAC " f"válida para {sub.nombre}."
+            )
+
         evaluar_mactor(sub, usuario=usuario)
-        generar_escenarios_schwartz(sub, usuario=usuario)
+
+        if matriz_valida and amount >= 2:
+            generar_escenarios_schwartz(sub, usuario=usuario)

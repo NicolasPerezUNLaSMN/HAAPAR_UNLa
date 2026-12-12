@@ -21,6 +21,7 @@ from haapar_unla_app.models import (
     TendenciaExterna,
     Variable,
 )
+from haapar_unla_app.services.ia_service import generar_escenarios_schwartz
 
 
 # ---------------------------------------------------------
@@ -34,7 +35,7 @@ def foda_graficos(request, subsistema_id):
     if request.user != tema.user and request.user not in tema.colaboradores.all():
         return HttpResponseForbidden("No tenés permiso para ver este proyecto.")
 
-    cache_key = f"foda_micmac_pestel_v10_{subsistema_id}"
+    cache_key = f"foda_micmac_pestel_v11_{subsistema_id}"
     contexto = cache.get(cache_key)
 
     if contexto is None:
@@ -281,15 +282,21 @@ def foda_graficos(request, subsistema_id):
         )
 
         puntajes_schwartz = []
+
         for idx, var in enumerate(variables_obj):
-            imp = float(var.promedio_importancia() or 5.0)
-            inc = float(var.promedio_incertidumbre() or 5.0)
+
+            imp = var.promedio_importancia()
+            inc = var.promedio_incertidumbre()
+
+            if imp is None or inc is None:
+                continue
+
             inf = influencia_totales[idx]
             dep = dependencia_totales[idx]
-            puntajes_schwartz.append(
-                (imp + inc + inf + dep, var.nombre_corto or var.nombre)
-            )
 
+            score = float(imp) + float(inc) + float(inf) + float(dep)
+
+            puntajes_schwartz.append((score, var.nombre_corto or var.nombre))
         puntajes_schwartz.sort(key=lambda x: x[0], reverse=True)
         eje_x_schwartz = (
             puntajes_schwartz[0][1] if len(puntajes_schwartz) > 0 else "Eje Crítico 1"
@@ -374,6 +381,7 @@ def editar_matriz(request, subsistema_id):
     eval_tend_map = {e.tendencia_id: e for e in evaluaciones_tendencias}
 
     if request.method == "POST":
+        cambios_schwartz = False
         for var in variables:
             imp_val = request.POST.get(f"imp_{var.pk}")
             inc_val = request.POST.get(f"inc_{var.pk}")
@@ -386,6 +394,7 @@ def editar_matriz(request, subsistema_id):
                 old_inc = eval_obj.incertidumbre if eval_obj else "Vacío"
 
                 if not eval_obj or old_imp != imp_val or old_inc != inc_val:
+                    cambios_schwartz = True
                     EvaluacionVariable.objects.update_or_create(
                         variable=var,
                         usuario=request.user,
@@ -408,6 +417,7 @@ def editar_matriz(request, subsistema_id):
                         old_inf = float(inf_obj.valor) if inf_obj else "Vacío"
 
                         if not inf_obj or old_inf != inf_val:
+                            cambios_schwartz = True
                             Influencia.objects.update_or_create(
                                 variable_origen=origen,
                                 variable_destino=destino,
@@ -444,10 +454,41 @@ def editar_matriz(request, subsistema_id):
                         detalles=f"Imp Tendencia: {t_old_imp} ➔ {t_imp_val} | Inc: {t_old_inc} ➔ {t_inc_val}",
                     )
 
-        cache.delete(f"foda_micmac_pestel_v10_{subsistema_id}")
-        messages.success(
-            request, "¡Valores actualizados! Los gráficos se recalcularon."
-        )
+        if cambios_schwartz:
+
+            # Invalidar los escenarios anteriores porque
+            # podrían corresponder a otros ejes estratégicos.
+            EscenarioSchwartz.objects.filter(subsistema=subsistema).delete()
+
+            generar_escenarios_schwartz(subsistema, usuario=request.user)
+
+            cantidad_escenarios = EscenarioSchwartz.objects.filter(
+                subsistema=subsistema
+            ).count()
+
+            if cantidad_escenarios == 4:
+
+                messages.success(
+                    request,
+                    "¡Valores actualizados! Se regeneraron los escenarios futuros.",
+                )
+
+            else:
+
+                messages.warning(
+                    request,
+                    "Los valores se actualizaron, pero no fue posible "
+                    "regenerar los escenarios futuros.",
+                )
+
+        else:
+
+            messages.success(
+                request, "¡Valores actualizados! Los gráficos se recalcularon."
+            )
+
+        cache.delete(f"foda_micmac_pestel_v11_{subsistema_id}")
+
         return redirect("foda-graficos", subsistema_id=subsistema_id)
 
     filas_tabla = []
